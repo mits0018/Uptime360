@@ -4,25 +4,39 @@ from database import get_database
 
 
 def load_data():
-    """Load website monitoring records from Supabase."""
+    """Load monitoring records from Supabase."""
 
     try:
         supabase = get_database()
 
-        response = (
-            supabase.table("website_checks")
-            .select(
-                "website_name, url, status_code, "
-                "response_time, is_success, "
-                "error_message, checked_at"
+        all_records = []
+        start = 0
+        batch_size = 1000
+
+        while True:
+            response = (
+                supabase.table("website_checks")
+                .select(
+                    "website_name, url, status_code, "
+                    "response_time, is_success, "
+                    "error_message, checked_at"
+                )
+                .order("checked_at", desc=False)
+                .range(start, start + batch_size - 1)
+                .execute()
             )
-            .order("checked_at", desc=True)
-            .execute()
-        )
 
-        data = response.data
+            records = response.data or []
+            all_records.extend(records)
 
-        if not data:
+            if len(records) < batch_size:
+                break
+
+            start += batch_size
+
+        df = pd.DataFrame(all_records)
+
+        if df.empty:
             return pd.DataFrame(columns=[
                 "website_name",
                 "url",
@@ -33,20 +47,6 @@ def load_data():
                 "checked_at"
             ])
 
-        df = pd.DataFrame(data)
-
-        df["is_success"] = (
-            df["is_success"].fillna(False).astype(bool)
-        )
-
-        df["response_time"] = pd.to_numeric(
-            df["response_time"], errors="coerce"
-        )
-
-        df["checked_at"] = pd.to_datetime(
-            df["checked_at"], errors="coerce", utc=True
-        )
-
         return df
 
     except Exception as error:
@@ -55,40 +55,39 @@ def load_data():
 
 
 def perform_analysis():
+    """Perform website monitoring analysis."""
 
     df = load_data()
 
-    if df is None or df.empty:
+    if df is None:
+        print("Unable to load monitoring data.")
+        return
+
+    if df.empty:
         print("No monitoring records available.")
         return
 
     total_checks = len(df)
-
     successful_checks = int(df["is_success"].sum())
-
     failed_checks = total_checks - successful_checks
 
     uptime = (successful_checks / total_checks) * 100
 
-    average_response_time = df["response_time"].mean()
+    average_response_time = pd.to_numeric(
+        df["response_time"],
+        errors="coerce"
+    ).mean()
 
-    print("\n========== WEBSITE MONITORING ANALYSIS ==========")
+    print("\n========== UPTIME360 ANALYSIS ==========")
 
     print("\nOVERALL SUMMARY")
     print("--------------------------------")
     print("Total Checks:", total_checks)
     print("Successful Checks:", successful_checks)
     print("Failed Checks:", failed_checks)
-    print("Uptime Percentage:", round(uptime, 2), "%")
-
-    if pd.notna(average_response_time):
-        print(
-            "Average Response Time:",
-            round(average_response_time, 2),
-            "ms"
-        )
-    else:
-        print("Average Response Time: Not available")
+    print("Uptime:", round(uptime, 2), "%")
+    print("Average Response Time:",
+          round(average_response_time, 2), "ms")
 
     print("\nWEBSITE-WISE ANALYSIS")
     print("--------------------------------")
@@ -110,34 +109,6 @@ def perform_analysis():
     ) * 100
 
     print(website_analysis.round(2).to_string())
-
-    print("\nSLOWEST WEBSITE")
-    print("--------------------------------")
-
-    valid_response_times = website_analysis[
-        website_analysis["average_response_time"].notna()
-    ]
-
-    if not valid_response_times.empty:
-
-        slowest_website = valid_response_times[
-            "average_response_time"
-        ].idxmax()
-
-        slowest_time = valid_response_times.loc[
-            slowest_website,
-            "average_response_time"
-        ]
-
-        print("Website:", slowest_website)
-        print(
-            "Average Response Time:",
-            round(slowest_time, 2),
-            "ms"
-        )
-
-    else:
-        print("Response time data is not available.")
 
     print("\nAnalysis completed!")
 
