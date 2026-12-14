@@ -185,3 +185,11 @@ Uptime360 provides an automated approach to monitoring website availability and 
 ---
 
 **Uptime360 – Monitor • Analyse • Improve**
+
+## 🌐 Live Demo
+
+**Uptime360 – Website Uptime & Performance Monitoring System**
+
+🔗 **Live Dashboard:** https://uptime360-jyfj6xaghpjkfknbssljxj.streamlit.app/
+
+Monitor website availability, track response times, detect failures, and analyse website performance in real time.
