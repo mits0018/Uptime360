@@ -13,7 +13,7 @@ from streamlit_autorefresh import st_autorefresh
 # -----------------------------------
 
 st.set_page_config(
-    page_title="Website Uptime Monitor",
+    page_title="Uptime360 | Website Monitoring",
     page_icon="🌐",
     layout="wide"
 )
@@ -67,14 +67,19 @@ def load_data():
 # DASHBOARD HEADER
 # -----------------------------------
 
-st.title("🌐 Website Uptime & Performance Monitor")
+st.title("🌐 Uptime360")
+
+st.subheader("Website Uptime & Performance Monitoring System")
 
 st.write(
-    "Real-time monitoring of website availability "
-    "and performance."
+    "Monitor website availability, track response times, "
+    "detect failures and analyse performance in one place."
 )
 
-st.caption("Dashboard refreshes automatically every 60 seconds.")
+st.caption(
+    "Automated monitoring every 5 minutes | "
+    "Dashboard refreshes every 60 seconds"
+)
 
 st.divider()
 
@@ -88,7 +93,7 @@ df = load_data()
 if df.empty:
 
     st.warning(
-        "No monitoring data found. Start monitor.py first."
+        "No monitoring data found. Start the monitoring engine first."
     )
 
     st.stop()
@@ -279,6 +284,6 @@ st.dataframe(
 st.divider()
 
 st.caption(
-    "Website Uptime & Performance Monitor | "
+    "Uptime360 | Monitor • Analyse • Improve | "
     "Python | SQLite | Pandas | Streamlit | Plotly"
 )
