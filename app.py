@@ -1,11 +1,10 @@
 
-import os
-import sqlite3
-
+import streamlit as st
 import pandas as pd
 import plotly.express as px
-import streamlit as st
+
 from streamlit_autorefresh import st_autorefresh
+from analysis import load_data
 
 
 # -----------------------------------
@@ -18,58 +17,21 @@ st.set_page_config(
     layout="wide"
 )
 
-# Refresh dashboard every 60 seconds
 st_autorefresh(
-    interval=60 * 1000,
-    key="dashboard_refresh"
+    interval=60000,
+    key="uptime360_refresh"
 )
 
 
 # -----------------------------------
-# DATABASE CONFIGURATION
-# -----------------------------------
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "data", "monitoring.db")
-
-
-# -----------------------------------
-# LOAD DATA
-# -----------------------------------
-
-def load_data():
-
-    if not os.path.exists(DB_PATH):
-        return pd.DataFrame()
-
-    conn = sqlite3.connect(DB_PATH)
-
-    query = """
-        SELECT
-            website_name,
-            url,
-            status_code,
-            response_time,
-            is_success,
-            error_message,
-            checked_at
-        FROM website_checks
-        ORDER BY checked_at DESC
-    """
-
-    df = pd.read_sql_query(query, conn)
-    conn.close()
-
-    return df
-
-
-# -----------------------------------
-# DASHBOARD HEADER
+# HEADER
 # -----------------------------------
 
 st.title("🌐 Uptime360")
 
-st.subheader("Website Uptime & Performance Monitoring System")
+st.subheader(
+    "Website Uptime & Performance Monitoring System"
+)
 
 st.write(
     "Monitor website availability, track response times, "
@@ -85,24 +47,49 @@ st.divider()
 
 
 # -----------------------------------
-# LOAD MONITORING RECORDS
+# LOAD SUPABASE DATA
 # -----------------------------------
 
-df = load_data()
+with st.spinner("Loading monitoring data from Supabase..."):
+    df = load_data()
 
-if df.empty:
 
-    st.warning(
-        "No monitoring data found. Start the monitoring engine first."
+if df is None:
+    st.error(
+        "Unable to load monitoring data from Supabase. "
+        "Please check your database connection."
     )
-
     st.stop()
 
 
-df["checked_at"] = pd.to_datetime(
-    df["checked_at"],
+if df.empty:
+    st.warning(
+        "No monitoring data found. Start the monitoring engine "
+        "to collect website records."
+    )
+    st.stop()
+
+
+# -----------------------------------
+# DATA PREPARATION
+# -----------------------------------
+
+df["is_success"] = (
+    df["is_success"].fillna(False).astype(bool)
+)
+
+df["response_time"] = pd.to_numeric(
+    df["response_time"],
     errors="coerce"
 )
+
+df["checked_at"] = pd.to_datetime(
+    df["checked_at"],
+    errors="coerce",
+    utc=True
+)
+
+df = df.sort_values("checked_at")
 
 
 # -----------------------------------
@@ -115,38 +102,52 @@ successful_checks = int(df["is_success"].sum())
 
 failed_checks = total_checks - successful_checks
 
-uptime_percentage = (
+uptime = (
     successful_checks / total_checks
-) * 100
+) * 100 if total_checks else 0
 
-average_response_time = df["response_time"].mean()
+average_response = df["response_time"].mean()
 
 total_websites = df["website_name"].nunique()
 
 
-st.subheader("Overall Monitoring Summary")
+st.subheader("📊 Overall Monitoring Statistics")
 
-col1, col2, col3, col4 = st.columns(4)
+col1, col2, col3 = st.columns(3)
 
-col1.metric("Total Checks", total_checks)
+col1.metric(
+    "Total Checks",
+    total_checks
+)
 
-col2.metric("Successful Checks", successful_checks)
+col2.metric(
+    "Successful Checks",
+    successful_checks
+)
 
-col3.metric("Failed Checks", failed_checks)
+col3.metric(
+    "Failed Checks",
+    failed_checks
+)
 
-col4.metric("Uptime", f"{uptime_percentage:.2f}%")
+col4, col5, col6 = st.columns(3)
 
-
-col5, col6 = st.columns(2)
+col4.metric(
+    "Overall Uptime",
+    f"{uptime:.2f}%"
+)
 
 col5.metric(
     "Average Response Time",
-    f"{average_response_time:.2f} ms"
-    if pd.notna(average_response_time)
+    f"{average_response:.2f} ms"
+    if pd.notna(average_response)
     else "N/A"
 )
 
-col6.metric("Websites Monitored", total_websites)
+col6.metric(
+    "Websites Monitored",
+    total_websites
+)
 
 st.divider()
 
@@ -155,9 +156,11 @@ st.divider()
 # WEBSITE-WISE ANALYSIS
 # -----------------------------------
 
-st.subheader("Website-wise Performance")
+st.subheader("🌍 Website-wise Performance")
 
-website_analysis = df.groupby("website_name").agg(
+website_analysis = df.groupby(
+    "website_name"
+).agg(
     total_checks=("is_success", "count"),
     successful_checks=("is_success", "sum"),
     average_response_time=("response_time", "mean")
@@ -175,7 +178,7 @@ website_analysis["uptime_percentage"] = (
 
 st.dataframe(
     website_analysis.round(2),
-    width="stretch",
+    use_container_width=True,
     hide_index=True
 )
 
@@ -183,12 +186,12 @@ st.divider()
 
 
 # -----------------------------------
-# RESPONSE TIME CHART
+# AVERAGE RESPONSE TIME CHART
 # -----------------------------------
 
-st.subheader("Average Response Time by Website")
+st.subheader("⚡ Average Response Time")
 
-response_chart = px.bar(
+fig_response = px.bar(
     website_analysis,
     x="website_name",
     y="average_response_time",
@@ -196,22 +199,23 @@ response_chart = px.bar(
     labels={
         "website_name": "Website",
         "average_response_time": "Response Time (ms)"
-    }
+    },
+    title="Average Response Time by Website"
 )
 
 st.plotly_chart(
-    response_chart,
-    width="stretch"
+    fig_response,
+    use_container_width=True
 )
 
 
 # -----------------------------------
-# UPTIME CHART
+# UPTIME COMPARISON CHART
 # -----------------------------------
 
-st.subheader("Website Uptime Comparison")
+st.subheader("📈 Website Uptime Comparison")
 
-uptime_chart = px.bar(
+fig_uptime = px.bar(
     website_analysis,
     x="website_name",
     y="uptime_percentage",
@@ -219,14 +223,17 @@ uptime_chart = px.bar(
     labels={
         "website_name": "Website",
         "uptime_percentage": "Uptime (%)"
-    }
+    },
+    title="Uptime Percentage by Website"
 )
 
-uptime_chart.update_yaxes(range=[0, 100])
+fig_uptime.update_yaxes(
+    range=[0, 100]
+)
 
 st.plotly_chart(
-    uptime_chart,
-    width="stretch"
+    fig_uptime,
+    use_container_width=True
 )
 
 
@@ -234,15 +241,15 @@ st.plotly_chart(
 # RESPONSE TIME TREND
 # -----------------------------------
 
-st.subheader("Response Time Trend")
+st.subheader("📉 Response Time Trend")
 
 trend_data = df.dropna(
     subset=["checked_at", "response_time"]
-).sort_values("checked_at")
+).copy()
 
 if not trend_data.empty:
 
-    trend_chart = px.line(
+    fig_trend = px.line(
         trend_data,
         x="checked_at",
         y="response_time",
@@ -252,27 +259,55 @@ if not trend_data.empty:
             "checked_at": "Check Time",
             "response_time": "Response Time (ms)",
             "website_name": "Website"
-        }
+        },
+        title="Website Response Time Over Time"
     )
 
     st.plotly_chart(
-        trend_chart,
-        width="stretch"
+        fig_trend,
+        use_container_width=True
     )
 
 else:
-    st.info("Response-time data is not available yet.")
+    st.info("No response time trend data available.")
 
 
 # -----------------------------------
 # RECENT MONITORING RECORDS
 # -----------------------------------
 
-st.subheader("Recent Monitoring Records")
+st.subheader("🕒 Recent Monitoring Records")
+
+recent_records = df.sort_values(
+    "checked_at",
+    ascending=False
+).head(50).copy()
+
+recent_records["status"] = recent_records[
+    "is_success"
+].map({
+    True: "Online",
+    False: "Failed"
+})
+
+recent_records["checked_at"] = (
+    recent_records["checked_at"].dt.strftime(
+        "%Y-%m-%d %H:%M:%S UTC"
+    )
+)
+
+display_columns = [
+    "website_name",
+    "status",
+    "status_code",
+    "response_time",
+    "checked_at",
+    "error_message"
+]
 
 st.dataframe(
-    df.head(50),
-    width="stretch",
+    recent_records[display_columns],
+    use_container_width=True,
     hide_index=True
 )
 
@@ -285,5 +320,5 @@ st.divider()
 
 st.caption(
     "Uptime360 | Monitor • Analyse • Improve | "
-    "Python | SQLite | Pandas | Streamlit | Plotly"
+    "Python | Supabase | Pandas | Streamlit | Plotly"
 )

@@ -1,11 +1,9 @@
 
 import requests
-import sqlite3
-import os
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
-from database import create_database
+from database import create_database, save_website_check
 
 
 # -----------------------------------
@@ -23,9 +21,6 @@ WEBSITES = [
 CHECK_INTERVAL = 300  # 5 minutes
 TIMEOUT = 10
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "data", "monitoring.db")
-
 
 # -----------------------------------
 # MONITOR WEBSITE
@@ -37,7 +32,7 @@ def monitor_website(website):
 
     status_code = None
     response_time = None
-    is_success = 0
+    is_success = False
     error_message = None
 
     try:
@@ -53,7 +48,7 @@ def monitor_website(website):
         status_code = response.status_code
 
         if 200 <= status_code < 400:
-            is_success = 1
+            is_success = True
 
         print("Website:", website)
         print("Status Code:", status_code)
@@ -72,38 +67,35 @@ def monitor_website(website):
         print("Error:", error_message)
 
     # -----------------------------------
-    # SAVE RESULT TO DATABASE
+    # SAVE RESULT TO SUPABASE
     # -----------------------------------
 
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        INSERT INTO website_checks
-        (
-            website_name,
-            url,
-            status_code,
-            response_time,
-            is_success,
-            error_message,
-            checked_at
+    try:
+        website_name = (
+            website.replace("https://", "")
+                   .replace("http://", "")
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-    """, (
-        website.replace("https://", "").replace("http://", ""),
-        website,
-        status_code,
-        response_time,
-        is_success,
-        error_message,
-        datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    ))
 
-    conn.commit()
-    conn.close()
+        checked_at = datetime.now(
+            timezone.utc
+        ).isoformat()
 
-    print("Database: Record saved")
+        save_website_check(
+            website_name=website_name,
+            url=website,
+            status_code=status_code,
+            response_time=response_time,
+            is_success=is_success,
+            error_message=error_message,
+            checked_at=checked_at
+        )
+
+        print("Database: Record saved to Supabase")
+
+    except Exception as error:
+        print("Database: Failed to save record")
+        print("Database Error:", error)
+
     print("--------------------------------")
 
 
@@ -115,7 +107,8 @@ def start_monitoring():
 
     create_database()
 
-    print("\nWebsite monitoring started!")
+    print("\nUptime360 monitoring started!")
+    print("Database: Supabase")
     print("Check interval: 5 minutes")
     print("Press CTRL + C to stop monitoring.\n")
 
@@ -133,9 +126,12 @@ def start_monitoring():
 
             print("Monitoring cycle completed.")
 
-            # Wait until 5 minutes have elapsed
             elapsed = time.time() - cycle_start
-            wait_time = max(0, CHECK_INTERVAL - elapsed)
+
+            wait_time = max(
+                0,
+                CHECK_INTERVAL - elapsed
+            )
 
             print(
                 f"Next monitoring cycle in "
@@ -146,7 +142,7 @@ def start_monitoring():
 
     except KeyboardInterrupt:
 
-        print("\nMonitoring stopped by user.")
+        print("\nUptime360 monitoring stopped.")
 
 
 # -----------------------------------

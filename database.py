@@ -1,41 +1,84 @@
 
-import sqlite3
 import os
+from dotenv import load_dotenv
+from supabase import create_client
 
-# Project paths
+# Load environment variables from .env
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(BASE_DIR, "data")
-DB_PATH = os.path.join(DATA_DIR, "monitoring.db")
+load_dotenv(os.path.join(BASE_DIR, ".env"))
+
+SUPABASE_URL = os.getenv("SUPABASE_URL")
+SUPABASE_KEY = os.getenv("SUPABASE_KEY")
+
+_supabase_client = None
+
+
+def get_database():
+    """Connect to the Supabase database."""
+
+    global _supabase_client
+
+    if _supabase_client is None:
+
+        if not SUPABASE_URL or not SUPABASE_KEY:
+            raise ValueError(
+                "Supabase credentials missing. "
+                "Check your .env file."
+            )
+
+        _supabase_client = create_client(
+            SUPABASE_URL,
+            SUPABASE_KEY
+        )
+
+    return _supabase_client
 
 
 def create_database():
+    """Check the connection and verify the monitoring table."""
 
-    # Create data folder if it does not exist
-    os.makedirs(DATA_DIR, exist_ok=True)
+    try:
+        supabase = get_database()
 
-    # Connect to SQLite database
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
+        supabase.table("website_checks").select(
+            "id"
+        ).limit(1).execute()
 
-    # Create monitoring table
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS website_checks (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            website_name TEXT,
-            url TEXT,
-            status_code INTEGER,
-            response_time REAL,
-            is_success INTEGER,
-            error_message TEXT,
-            checked_at TEXT
-        )
-    """)
+        print("Supabase connected successfully!")
+        print("Website checks table is ready.")
 
-    conn.commit()
-    conn.close()
+        return supabase
 
-    print("Database created successfully!")
+    except Exception as error:
+        print("Database connection failed:", error)
+        raise
 
 
-if __name__ == "__main__":
-    create_database()
+def save_website_check(
+    website_name,
+    url,
+    status_code,
+    response_time,
+    is_success,
+    error_message,
+    checked_at
+):
+    """Save a website monitoring result to Supabase."""
+
+    supabase = get_database()
+
+    record = {
+        "website_name": website_name,
+        "url": url,
+        "status_code": status_code,
+        "response_time": response_time,
+        "is_success": bool(is_success),
+        "error_message": error_message,
+        "checked_at": checked_at
+    }
+
+    response = supabase.table(
+        "website_checks"
+    ).insert(record).execute()
+
+    return response
