@@ -3,39 +3,59 @@ import os
 from dotenv import load_dotenv
 from supabase import create_client
 
-# Load environment variables from .env
+# Load local .env file (for VS Code)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(BASE_DIR, ".env"))
-
-SUPABASE_URL = os.getenv("SUPABASE_URL")
-SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 
 _supabase_client = None
 
 
+def get_credentials():
+    """Read credentials from Streamlit Cloud or local .env."""
+
+    supabase_url = os.getenv("SUPABASE_URL")
+    supabase_key = os.getenv("SUPABASE_KEY")
+
+    # Read Streamlit Cloud secrets if environment variables are absent
+    try:
+        import streamlit as st
+
+        if not supabase_url:
+            supabase_url = st.secrets.get("SUPABASE_URL")
+
+        if not supabase_key:
+            supabase_key = st.secrets.get("SUPABASE_KEY")
+
+    except Exception:
+        pass
+
+    if not supabase_url or not supabase_key:
+        raise ValueError(
+            "Supabase credentials missing. "
+            "Check your .env file or Streamlit Secrets."
+        )
+
+    return supabase_url, supabase_key
+
+
 def get_database():
-    """Connect to the Supabase database."""
+    """Create and return the Supabase client."""
 
     global _supabase_client
 
     if _supabase_client is None:
-
-        if not SUPABASE_URL or not SUPABASE_KEY:
-            raise ValueError(
-                "Supabase credentials missing. "
-                "Check your .env file."
-            )
+        supabase_url, supabase_key = get_credentials()
 
         _supabase_client = create_client(
-            SUPABASE_URL,
-            SUPABASE_KEY
+            supabase_url,
+            supabase_key
         )
 
     return _supabase_client
 
 
 def create_database():
-    """Check the connection and verify the monitoring table."""
+    """Verify the Supabase connection and table."""
 
     try:
         supabase = get_database()

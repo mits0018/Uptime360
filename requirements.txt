@@ -4,5 +4,5 @@ matplotlib
 plotly
 streamlit
 streamlit-autorefresh
-supabase
 python-dotenv
+supabase
